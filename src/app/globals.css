@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-church-navy: #0f2744;
+  --color-church-navy-dark: #0a1b30;
+  --color-church-sky: #3b9ad9;
+  --color-church-sky-dark: #2580bd;
+  --color-church-ice: #f0f7fd;
+  --color-church-ice-border: #d5e8f7;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: #ffffff;
+  color: #0f2744;
+}
+
+/* Smooth App-Wide Animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-fade-up {
+  animation: fadeUp 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-scale-in {
+  animation: scaleIn 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-slide-up {
+  animation: slideUp 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-toast-in {
+  animation: toastIn 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Smooth tap press feedback for buttons */
+button:not(:disabled) {
+  transition: transform 120ms ease, background-color 180ms ease,
+    border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+/* Hide native scrollbar for horizontal chip rows while keeping swipe/scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe-area bottom padding for installed PWAs on notched/gesture phones */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Respect accessibility reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
