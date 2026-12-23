@@ -193,13 +193,24 @@ export function GroupHierarchy({
               No members assigned yet.
             </p>
           ) : (
-            <ul className="relative ml-4 flex flex-col gap-2 border-l-2 border-church-ice-border pl-4 pt-1">
-              {directNodes.map(({ member, subMembers }) => {
+            <ul className="relative ml-4 flex flex-col gap-2 pl-4 pt-1">
+              {directNodes.map(({ member, subMembers }, idx) => {
                 const hasSubs = subMembers.length > 0;
                 const isCollapsed = collapsedIds.includes(member.id);
+                const isFirst = idx === 0;
+                const isLast = idx === directNodes.length - 1;
 
                 return (
                   <li key={member.id} className="relative">
+                    {/* Vertical connector segment (stops cleanly at the last item's branch) */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-4 w-0.5 bg-church-ice-border ${
+                        isFirst ? "-top-3" : "-top-2"
+                      } ${isLast ? "h-[calc(1.25rem+0.75rem)]" : "-bottom-2"} ${
+                        isLast && !isFirst ? "!h-[calc(1.25rem+0.5rem)]" : ""
+                      }`}
+                    />
                     {/* Horizontal branch connector */}
                     <span
                       aria-hidden="true"
@@ -282,13 +293,23 @@ export function GroupHierarchy({
                           }`}
                         >
                           <div className="overflow-hidden">
-                            <ul className="relative ml-6 flex flex-col gap-1.5 border-l-2 border-church-sky/30 pb-2.5 pl-3.5 pr-3 pt-1">
-                              {subMembers.map((sub) => (
-                                <li key={sub.id} className="relative">
-                                  <span
-                                    aria-hidden="true"
-                                    className="absolute -left-3.5 top-1/2 h-0.5 w-3.5 -translate-y-1/2 bg-church-sky/30"
-                                  />
+                            <ul className="relative ml-6 flex flex-col gap-1.5 pb-2.5 pl-3.5 pr-3 pt-1">
+                              {subMembers.map((sub, subIdx) => {
+                                const isFirstSub = subIdx === 0;
+                                const isLastSub = subIdx === subMembers.length - 1;
+                                return (
+                                  <li key={sub.id} className="relative">
+                                    {/* Vertical sub-branch segment (stops cleanly at last sub-member) */}
+                                    <span
+                                      aria-hidden="true"
+                                      className={`absolute -left-3.5 w-0.5 bg-church-sky/30 ${
+                                        isFirstSub ? "-top-1" : "-top-1.5"
+                                      } ${isLastSub ? "bottom-1/2" : "-bottom-1.5"}`}
+                                    />
+                                    <span
+                                      aria-hidden="true"
+                                      className="absolute -left-3.5 top-1/2 h-0.5 w-3.5 -translate-y-1/2 bg-church-sky/30"
+                                    />
                                   <button
                                     type="button"
                                     disabled={!interactive}
@@ -318,7 +339,8 @@ export function GroupHierarchy({
                                     )}
                                   </button>
                                 </li>
-                              ))}
+                                );
+                              })}
                             </ul>
                           </div>
                         </div>
@@ -429,13 +451,22 @@ export function GroupHierarchy({
                               className="h-3 w-0.5 bg-slate-300"
                               aria-hidden="true"
                             />
-                            <ul className="relative ml-3 flex flex-col gap-1.5 border-l-2 border-slate-200 pl-3">
-                              {subMembers.map((sub) => (
-                                <li key={sub.id} className="relative">
-                                  <span
-                                    aria-hidden="true"
-                                    className="absolute -left-3 top-1/2 h-0.5 w-3 -translate-y-1/2 bg-slate-200"
-                                  />
+                            <ul className="relative ml-3 flex flex-col gap-1.5 pl-3">
+                              {subMembers.map((sub, subIdx) => {
+                                const isFirstSub = subIdx === 0;
+                                const isLastSub = subIdx === subMembers.length - 1;
+                                return (
+                                  <li key={sub.id} className="relative">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`absolute -left-3 w-0.5 bg-slate-200 ${
+                                        isFirstSub ? "-top-2" : "-top-1.5"
+                                      } ${isLastSub ? "bottom-1/2" : "-bottom-1.5"}`}
+                                    />
+                                    <span
+                                      aria-hidden="true"
+                                      className="absolute -left-3 top-1/2 h-0.5 w-3 -translate-y-1/2 bg-slate-200"
+                                    />
                                   <button
                                     type="button"
                                     disabled={!interactive}
@@ -464,7 +495,8 @@ export function GroupHierarchy({
                                     </p>
                                   </button>
                                 </li>
-                              ))}
+                                );
+                              })}
                             </ul>
                           </div>
                         )}
