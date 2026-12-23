@@ -259,20 +259,16 @@ export default function GroupsPage() {
     setAddingMember(true);
     try {
       const supabase = createClient();
-      const insertPayload = hierarchyReady
-        ? {
+      const { error } = hierarchyReady
+        ? await supabase.from("group_members").insert({
             group_id: rosterGroup.id,
             member_id: addMemberId,
             parent_member_id: addParentId || null,
-          }
-        : {
+          })
+        : await supabase.from("group_members").insert({
             group_id: rosterGroup.id,
             member_id: addMemberId,
-          };
-
-      const { error } = await supabase
-        .from("group_members")
-        .insert(insertPayload);
+          });
 
       if (error) {
         if (error.code === "23505") {
