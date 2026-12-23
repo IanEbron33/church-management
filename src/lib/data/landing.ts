@@ -38,7 +38,7 @@ export async function getLandingPageData(): Promise<LandingPageData> {
       { data: settings },
       { data: publicMembers },
       { data: groupRows },
-      { data: linkRows },
+      linkQuery,
     ] = await Promise.all([
       supabase
         .from("church_settings")
@@ -50,8 +50,26 @@ export async function getLandingPageData(): Promise<LandingPageData> {
         .from("groups")
         .select("id, name, description, leader_id")
         .order("name"),
-      supabase.from("group_members").select("group_id, member_id"),
+      supabase
+        .from("group_members")
+        .select("group_id, member_id, parent_member_id"),
     ]);
+
+    // Safe fallback if add-group-hierarchy.sql hasn't been run yet
+    let linkRows: Array<{
+      group_id: string;
+      member_id: string;
+      parent_member_id?: string | null;
+    }> = [];
+
+    if (linkQuery.error) {
+      const { data: legacyLinks } = await supabase
+        .from("group_members")
+        .select("group_id, member_id");
+      linkRows = legacyLinks ?? [];
+    } else {
+      linkRows = linkQuery.data ?? [];
+    }
 
     const memberMap = new Map<
       string,
@@ -69,10 +87,16 @@ export async function getLandingPageData(): Promise<LandingPageData> {
       if (m.status === "active") activeMemberCount += 1;
     });
 
-    const membersByGroup = new Map<string, string[]>();
-    (linkRows ?? []).forEach((l) => {
+    const membersByGroup = new Map<
+      string,
+      Array<{ memberId: string; parentMemberId: string | null }>
+    >();
+    linkRows.forEach((l) => {
       const list = membersByGroup.get(l.group_id) ?? [];
-      list.push(l.member_id);
+      list.push({
+        memberId: l.member_id,
+        parentMemberId: l.parent_member_id ?? null,
+      });
       membersByGroup.set(l.group_id, list);
     });
 
@@ -82,7 +106,16 @@ export async function getLandingPageData(): Promise<LandingPageData> {
       description: g.description,
       leaderName: g.leader_id ? memberMap.get(g.leader_id)?.fullName ?? null : null,
       members: (membersByGroup.get(g.id) ?? [])
-        .map((id) => memberMap.get(id))
+        .map(({ memberId, parentMemberId }) => {
+          const base = memberMap.get(memberId);
+          if (!base) return null;
+          return {
+            id: base.id,
+            fullName: base.fullName,
+            avatarUrl: base.avatarUrl,
+            parentMemberId,
+          };
+        })
         .filter((m): m is NonNullable<typeof m> => Boolean(m))
         .sort((a, b) => a.fullName.localeCompare(b.fullName)),
     }));

@@ -36,6 +36,7 @@ export interface Group {
 export interface GroupMember {
   group_id: string;
   member_id: string;
+  parent_member_id?: string | null;
   joined_at: string;
 }
 

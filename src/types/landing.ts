@@ -11,6 +11,7 @@ export interface PublicMember {
   id: string;
   fullName: string;
   avatarUrl?: string | null;
+  parentMemberId?: string | null;
 }
 
 export interface PublicGroup {

@@ -38,7 +38,7 @@ Last updated: 2026-12-22
   - Uses `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `NEXT_PUBLIC_ADMIN_LOGIN_EMAIL` (`admin@fcf.church`).
   - Admin login accepts `Username: Admin` (maps to `admin@fcf.church`). Admin user is created manually in Supabase Auth (Auto Confirm enabled).
 - **SQL Schema:** `supabase/schema.sql` (already executed by user in Supabase SQL Editor).
-  - Tables: `church_settings`, `members`, `groups`, `group_members`, `services`, `attendance`, `giving_purposes`, `giving_records`, `admin_accounts` (plus `resolve_admin_login_email` RPC via `supabase/add-admin-account.sql`).
+  - Tables: `church_settings`, `members`, `groups`, `group_members` (with `parent_member_id` for 2-level hierarchy via `supabase/add-group-hierarchy.sql`), `services`, `attendance`, `giving_purposes`, `giving_records`, `admin_accounts` (plus `resolve_admin_login_email` RPC via `supabase/add-admin-account.sql`).
   - Safe view for public homepage: `public_members` (exposes `id`, `full_name`, `avatar_url`, `status` — hides `birthday` and `address`).
   - Private storage bucket: `giving-proofs` (GCash / Bank Transfer screenshots viewed via signed URLs).
 
@@ -49,8 +49,9 @@ Last updated: 2026-12-22
 - Full-width Hero section with `image-1.jpg` + deep navy gradient overlay + logo + location + name + motto + **Explore Groups** CTA.
 - Sticky navbar with **Admin** button linking to `/admin/login`.
 - Two KPI cards: **Active Members** & **Groups & Ministries** (live from Supabase).
-- Expandable **Groups & Ministries** directory with search and empty state.
-- **Location & Map** section (`src/components/landing/location-section.tsx`): lazy-loaded Google Maps embed (key-free) + address card + **Open in Google Maps** button (synced to `church_settings.address`).
+- Expandable **Groups & Ministries** directory with search, empty state, and the reusable `GroupHierarchy` visualizer (**Tree** / **Diagram** toggle showing `Leader → Member → Sub-member`).
+- **Location & Map** section (`src/components/landing/location-section.tsx`): lazy-loaded Google Maps embed (key-free, `h-[280px] sm:h-[320px] md:h-[340px]`) + address card + **Open in Google Maps** button (synced to `church_settings.address`), plus desktop **Location** link in `navbar.tsx`.
+  - *Known DevTools quirk:* In Chrome DevTools mobile emulation with `DPR > 1` (e.g. `412 × 892` Android preset), Google Maps' cross-origin `<iframe>` can render at `1/DPR` scale in the top-left corner due to a Chromium OOPIF bug — works normally on real phones and non-emulated browser windows. `gen_204?csp_test=true ERR_BLOCKED_BY_CLIENT` in console is just an ad blocker blocking Google's telemetry ping.
 - Minimal footer (Senior Pastor shown only when set by admin).
 - **Public Homepage (`/`):** Uses ISR (`revalidate = 60`) with a cookie-free Supabase public client so visitors get fast cached responses.
 
@@ -63,6 +64,7 @@ Last updated: 2026-12-22
 - `date-picker.tsx` — Portal-based (`z-[120]`) custom calendar picker with month/year selectors (`yearMode="birthday"` covers 1920–present) and smart upward flipping.
 - `custom-select.tsx` — Portal-based (`z-[120]`) custom dropdown with optional search, sublabels, and smart upward flipping.
 - `accordion.tsx` — Smooth CSS `grid-rows` expandable category card.
+- `group-hierarchy.tsx` — Reusable 2-level group visualizer (`Group → Leader → Member → Sub-member`) with **Tree View** (mobile-first) and **Diagram View** (scrollable org-chart with CSS connectors). Used in both Admin Groups and Public Homepage.
 
 ### Important CSS Gotchas Solved
 - `animate-fade-up` and other animations in `globals.css` use `animation-fill-mode: backwards` (NOT `both`) so `<main>` does not keep a `transform` stacking context that traps modals/dropdowns behind the bottom nav.
@@ -72,13 +74,16 @@ Last updated: 2026-12-22
 - **Shell (`src/components/admin/admin-shell.tsx`):**
   - Desktop: left sidebar.
   - Mobile: sticky top bar (hamburger opens slide-over drawer) + bottom nav with **Dashboard**, **Members**, **Attendance**, **Giving** (the "More" tab was removed).
+- **Admin Login (`/admin/login`):**
+  - Accepts `Username: Admin` (maps to `admin@fcf.church`, or looks up custom username via `resolve_admin_login_email` RPC).
+  - Full-screen frosted loading overlay with the church logo inside an animated sky-blue/navy spinner ring (*"Signing you in..."* → *"Entering Admin Portal..."*) while verifying/redirecting.
 - **Dashboard (`/admin`):** KPI summary cards, quick action links, recent giving list.
 - **Members (`/admin/members`):** CRUD with **4-step Wizard Form**:
   1. Personal Info (`Full Name` required, `Birthday` custom DatePicker, `Gender` custom Select)
   2. Address & Status (`Address`, `Status`: Active / Visitor / Inactive)
   3. Group Assignment (optional — can assign later)
   4. Review & Save
-- **Groups (`/admin/groups`):** Create/edit/delete ministries, optional leader (`CustomSelect` with search), manage member roster modal.
+- **Groups (`/admin/groups`):** Create/edit/delete ministries, optional leader (`CustomSelect` with search), **2-level hierarchy roster** (`Leader → Direct Member → Sub-member`, unlimited count — no hard cap), move members between leader & direct members, remove member with `ConfirmDialog` (auto-promotes sub-members up to Leader), and **Diagram** modal using `GroupHierarchy`. Attendance stays a flat A–Z list.
 - **Attendance (`/admin/attendance`):**
   - Alphabetical member list (no initials avatars — user noted duplicates could be confusing).
   - Service selector shows `Title — Date` + delete session button with `ConfirmDialog`.
@@ -102,7 +107,7 @@ Last updated: 2026-12-22
 
 ## 5. PWA & Latency Optimizations (Completed)
 - **Icons (`public/icons/`):** Generated `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, and `apple-touch-icon.png` (180x180) from `church-logo.jpg`; wired into `src/app/manifest.ts` and `src/app/layout.tsx`.
-- **Service Worker (`public/sw.js`):** Pre-caches offline page & static assets, cache-first for static assets/images/icons, network-first for `/` with offline fallback; never caches `/admin` data or cross-origin Supabase requests.
+- **Service Worker (`public/sw.js`, cache `fcf-pwa-v2`):** Pre-caches offline page & static assets, cache-first for static assets/images/icons, network-first for `/` with offline fallback; skips caching `/_next/` on `localhost` so live dev edits always show; never caches `/admin` data or cross-origin Supabase requests.
 - **Offline Page (`src/app/offline/page.tsx`):** Clean branded offline fallback with retry & home links.
 - **Install Prompt (`src/components/pwa/pwa-provider.tsx`):** Registers `/sw.js` and shows a dismissible **Install FCF App** prompt on Android/Desktop (plus iOS Safari "Share → Add to Home Screen" hint).
 - **Safe-Area Insets:** `viewportFit: "cover"` in `src/app/layout.tsx` + `.pb-safe` utility in `src/app/globals.css`.

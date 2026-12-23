@@ -3,16 +3,10 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Layers, Search, Users } from "lucide-react";
 import type { PublicGroup } from "@/types/landing";
+import { GroupHierarchy } from "@/components/shared/group-hierarchy";
 
 interface GroupsSectionProps {
   groups: PublicGroup[];
-}
-
-function getInitials(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function GroupsSection({ groups }: GroupsSectionProps) {
@@ -155,28 +149,13 @@ export function GroupsSection({ groups }: GroupsSectionProps) {
                   }`}
                 >
                   <div className="overflow-hidden">
-                    <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-3 sm:px-5 sm:py-4">
-                      {group.members.length === 0 ? (
-                        <p className="text-xs text-slate-500">
-                          No members assigned to this group yet.
-                        </p>
-                      ) : (
-                        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {group.members.map((member) => (
-                            <li
-                              key={member.id}
-                              className="flex items-center gap-2.5 rounded-xl border border-slate-200/70 bg-white px-3 py-2 transition-colors hover:border-church-ice-border"
-                            >
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-church-ice text-xs font-semibold text-church-navy">
-                                {getInitials(member.fullName)}
-                              </span>
-                              <span className="truncate text-sm font-medium text-church-navy">
-                                {member.fullName}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                    <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-3.5 sm:px-5 sm:py-4">
+                      <GroupHierarchy
+                        groupName={group.name}
+                        leaderName={group.leaderName}
+                        members={group.members}
+                        compact
+                      />
                     </div>
                   </div>
                 </div>

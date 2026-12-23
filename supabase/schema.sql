@@ -41,10 +41,11 @@ create table if not exists public.groups (
   created_at timestamptz not null default now()
 );
 
--- 4. Group Members (many-to-many)
+-- 4. Group Members (many-to-many with 2-level hierarchy: Leader -> Member -> Sub-member)
 create table if not exists public.group_members (
   group_id uuid not null references public.groups(id) on delete cascade,
   member_id uuid not null references public.members(id) on delete cascade,
+  parent_member_id uuid references public.members(id) on delete set null,
   joined_at timestamptz not null default now(),
   primary key (group_id, member_id)
 );
