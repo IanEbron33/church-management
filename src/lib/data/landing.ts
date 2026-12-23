@@ -106,17 +106,18 @@ export async function getLandingPageData(): Promise<LandingPageData> {
       description: g.description,
       leaderName: g.leader_id ? memberMap.get(g.leader_id)?.fullName ?? null : null,
       members: (membersByGroup.get(g.id) ?? [])
-        .map(({ memberId, parentMemberId }) => {
+        .reduce<PublicGroup["members"]>((acc, { memberId, parentMemberId }) => {
           const base = memberMap.get(memberId);
-          if (!base) return null;
-          return {
-            id: base.id,
-            fullName: base.fullName,
-            avatarUrl: base.avatarUrl,
-            parentMemberId,
-          };
-        })
-        .filter((m): m is NonNullable<typeof m> => Boolean(m))
+          if (base) {
+            acc.push({
+              id: base.id,
+              fullName: base.fullName,
+              avatarUrl: base.avatarUrl,
+              parentMemberId,
+            });
+          }
+          return acc;
+        }, [])
         .sort((a, b) => a.fullName.localeCompare(b.fullName)),
     }));
 

@@ -160,17 +160,17 @@ export default function GroupsPage() {
   );
 
   const buildHierarchyMembers = (group: GroupWithMembers): HierarchyMember[] =>
-    group.links
-      .map((link) => {
-        const member = memberById.get(link.member_id);
-        if (!member) return null;
-        return {
+    group.links.reduce<HierarchyMember[]>((acc, link) => {
+      const member = memberById.get(link.member_id);
+      if (member) {
+        acc.push({
           id: member.id,
           fullName: member.full_name,
           parentMemberId: link.parent_member_id,
-        };
-      })
-      .filter((m): m is HierarchyMember => Boolean(m));
+        });
+      }
+      return acc;
+    }, []);
 
   const openCreate = () => {
     setEditing(null);
