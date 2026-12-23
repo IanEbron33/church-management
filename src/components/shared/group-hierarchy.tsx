@@ -1,12 +1,27 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, GitBranch, ListTree, ShieldCheck, User, Users } from "lucide-react";
+import {
+  ChevronDown,
+  GitBranch,
+  ListTree,
+  Pencil,
+  ShieldCheck,
+  User,
+  Users,
+} from "lucide-react";
 
 export interface HierarchyMember {
   id: string;
   fullName: string;
   parentMemberId?: string | null;
+}
+
+export interface SelectedHierarchyMember {
+  member: HierarchyMember;
+  isDirect: boolean;
+  parentName: string | null;
+  subCount: number;
 }
 
 interface GroupHierarchyProps {
@@ -16,6 +31,8 @@ interface GroupHierarchyProps {
   /** Compact mode works nicely inside public landing page accordion cards */
   compact?: boolean;
   defaultView?: "tree" | "diagram";
+  /** Optional admin callback: tapping a member/sub-member opens the Edit/Move sheet */
+  onSelectMember?: (info: SelectedHierarchyMember) => void;
 }
 
 interface DirectNode {
@@ -29,9 +46,11 @@ export function GroupHierarchy({
   members,
   compact = false,
   defaultView = "tree",
+  onSelectMember,
 }: GroupHierarchyProps) {
   const [view, setView] = useState<"tree" | "diagram">(defaultView);
   const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
+  const interactive = Boolean(onSelectMember);
 
   const { directNodes, totalSubMembers } = useMemo(() => {
     const memberIds = new Set(members.map((m) => m.id));
@@ -145,6 +164,12 @@ export function GroupHierarchy({
         </div>
       </div>
 
+      {interactive && members.length > 0 && (
+        <p className="text-[11px] text-slate-500">
+          Tap any member or sub-member to move, add a sub-member, or remove.
+        </p>
+      )}
+
       {/* TREE VIEW (Mobile-first) */}
       {view === "tree" ? (
         <div className="animate-fade-in flex flex-col gap-2">
@@ -164,7 +189,7 @@ export function GroupHierarchy({
           </div>
 
           {directNodes.length === 0 ? (
-            <p className="ml-4 border-l-2 border-church-ice-border pl-4 text-xs text-slate-500 py-2">
+            <p className="ml-4 border-l-2 border-church-ice-border py-2 pl-4 text-xs text-slate-500">
               No members assigned yet.
             </p>
           ) : (
@@ -182,42 +207,70 @@ export function GroupHierarchy({
                     />
 
                     <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white">
-                      {hasSubs ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleCollapse(member.id)}
-                          aria-expanded={!isCollapsed}
-                          className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-church-ice/40"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-h-[44px] items-center justify-between gap-2 px-3 py-2">
+                        {hasSubs ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleCollapse(member.id)}
+                            aria-expanded={!isCollapsed}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
                             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-church-ice text-church-sky">
                               <User className="h-3.5 w-3.5" />
                             </span>
                             <span className="truncate text-sm font-semibold text-church-navy">
                               {member.fullName}
                             </span>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="rounded-full bg-church-ice px-2 py-0.5 text-[11px] font-semibold text-church-navy">
+                            <span className="shrink-0 rounded-full bg-church-ice px-2 py-0.5 text-[11px] font-semibold text-church-navy">
                               {subMembers.length} sub
                             </span>
                             <ChevronDown
-                              className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${
+                              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
                                 isCollapsed ? "" : "rotate-180 text-church-sky"
                               }`}
                             />
-                          </div>
-                        </button>
-                      ) : (
-                        <div className="flex min-h-[44px] items-center gap-2 px-3 py-2">
-                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-church-ice text-church-sky">
-                            <User className="h-3.5 w-3.5" />
-                          </span>
-                          <span className="truncate text-sm font-medium text-church-navy">
-                            {member.fullName}
-                          </span>
-                        </div>
-                      )}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!interactive}
+                            onClick={() =>
+                              onSelectMember?.({
+                                member,
+                                isDirect: true,
+                                parentName: null,
+                                subCount: 0,
+                              })
+                            }
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-church-ice text-church-sky">
+                              <User className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate text-sm font-medium text-church-navy">
+                              {member.fullName}
+                            </span>
+                          </button>
+                        )}
+
+                        {interactive && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectMember?.({
+                                member,
+                                isDirect: true,
+                                parentName: null,
+                                subCount: subMembers.length,
+                              })
+                            }
+                            aria-label={`Edit ${member.fullName}`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-church-ice-border bg-church-ice text-church-navy hover:bg-church-ice-border/70"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
 
                       {/* Sub-members */}
                       {hasSubs && (
@@ -236,14 +289,34 @@ export function GroupHierarchy({
                                     aria-hidden="true"
                                     className="absolute -left-3.5 top-1/2 h-0.5 w-3.5 -translate-y-1/2 bg-church-sky/30"
                                   />
-                                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!interactive}
+                                    onClick={() =>
+                                      onSelectMember?.({
+                                        member: sub,
+                                        isDirect: false,
+                                        parentName: member.fullName,
+                                        subCount: 0,
+                                      })
+                                    }
+                                    className={`flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-left transition-colors disabled:cursor-default ${
+                                      interactive
+                                        ? "hover:border-church-sky/50 hover:bg-church-ice/60"
+                                        : ""
+                                    }`}
+                                  >
                                     <span className="truncate text-xs font-medium text-church-navy">
                                       {sub.fullName}
                                     </span>
-                                    <span className="shrink-0 text-[10px] font-medium text-slate-400">
-                                      Sub
-                                    </span>
-                                  </div>
+                                    {interactive ? (
+                                      <Pencil className="h-3 w-3 shrink-0 text-church-sky" />
+                                    ) : (
+                                      <span className="shrink-0 text-[10px] font-medium text-slate-400">
+                                        Sub
+                                      </span>
+                                    )}
+                                  </button>
                                 </li>
                               ))}
                             </ul>
@@ -318,9 +391,26 @@ export function GroupHierarchy({
                         />
 
                         {/* Member Node */}
-                        <div className="flex min-w-[140px] max-w-[164px] flex-col items-center rounded-xl border border-church-ice-border bg-church-ice/60 px-3 py-2 text-center shadow-2xs">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-church-sky">
-                            Member
+                        <button
+                          type="button"
+                          disabled={!interactive}
+                          onClick={() =>
+                            onSelectMember?.({
+                              member,
+                              isDirect: true,
+                              parentName: null,
+                              subCount: subMembers.length,
+                            })
+                          }
+                          className={`flex min-w-[140px] max-w-[164px] flex-col items-center rounded-xl border border-church-ice-border bg-church-ice/60 px-3 py-2 text-center shadow-2xs transition-colors disabled:cursor-default ${
+                            interactive
+                              ? "cursor-pointer hover:border-church-sky hover:bg-church-ice"
+                              : ""
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-church-sky">
+                            <span>Member</span>
+                            {interactive && <Pencil className="h-2.5 w-2.5" />}
                           </span>
                           <span className="mt-0.5 text-xs font-semibold text-church-navy">
                             {member.fullName}
@@ -330,7 +420,7 @@ export function GroupHierarchy({
                               {subMembers.length} sub
                             </span>
                           )}
-                        </div>
+                        </button>
 
                         {/* Level 3: Sub-members stacked vertically under parent member */}
                         {subMembers.length > 0 && (
@@ -346,14 +436,33 @@ export function GroupHierarchy({
                                     aria-hidden="true"
                                     className="absolute -left-3 top-1/2 h-0.5 w-3 -translate-y-1/2 bg-slate-200"
                                   />
-                                  <div className="min-w-[120px] max-w-[152px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left">
-                                    <p className="text-[10px] font-medium text-slate-400">
-                                      Sub-member
+                                  <button
+                                    type="button"
+                                    disabled={!interactive}
+                                    onClick={() =>
+                                      onSelectMember?.({
+                                        member: sub,
+                                        isDirect: false,
+                                        parentName: member.fullName,
+                                        subCount: 0,
+                                      })
+                                    }
+                                    className={`min-w-[120px] max-w-[152px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left transition-colors disabled:cursor-default ${
+                                      interactive
+                                        ? "cursor-pointer hover:border-church-sky hover:bg-church-ice/60"
+                                        : ""
+                                    }`}
+                                  >
+                                    <p className="flex items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
+                                      <span>Sub-member</span>
+                                      {interactive && (
+                                        <Pencil className="h-2.5 w-2.5 text-church-sky" />
+                                      )}
                                     </p>
                                     <p className="truncate text-xs font-medium text-church-navy">
                                       {sub.fullName}
                                     </p>
-                                  </div>
+                                  </button>
                                 </li>
                               ))}
                             </ul>

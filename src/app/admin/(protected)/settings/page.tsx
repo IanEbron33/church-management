@@ -14,6 +14,7 @@ import {
   UserCog,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { revalidatePublicHomepage } from "@/app/actions/revalidate";
 import type { GivingPurpose } from "@/types/database";
 import { AccordionItem } from "@/components/shared/accordion";
 import {
@@ -148,6 +149,7 @@ export default function SettingsPage() {
       if (error) throw error;
       showToast("Church settings saved!", "success");
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not save settings.", "error");
     } finally {

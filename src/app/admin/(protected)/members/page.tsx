@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { revalidatePublicHomepage } from "@/app/actions/revalidate";
 import type { Group, Member, MemberStatus } from "@/types/database";
 import { formatDisplayDate, getInitials } from "@/lib/utils/format";
 import { Modal } from "@/components/shared/modal";
@@ -164,16 +165,37 @@ export default function MembersPage() {
       }
 
       if (memberId) {
-        await supabase
+        // Preserve existing parent_member_id links when editing a member
+        const { data: existingLinks } = await supabase
           .from("group_members")
-          .delete()
+          .select("group_id")
           .eq("member_id", memberId);
 
-        if (selectedGroupIds.length > 0) {
+        const existingGroupIds = new Set(
+          (existingLinks ?? []).map((l) => l.group_id)
+        );
+        const nextGroupIds = new Set(selectedGroupIds);
+
+        const toRemove = [...existingGroupIds].filter(
+          (id) => !nextGroupIds.has(id)
+        );
+        const toAdd = selectedGroupIds.filter(
+          (id) => !existingGroupIds.has(id)
+        );
+
+        if (toRemove.length > 0) {
+          await supabase
+            .from("group_members")
+            .delete()
+            .eq("member_id", memberId)
+            .in("group_id", toRemove);
+        }
+
+        if (toAdd.length > 0) {
           const { error: linkError } = await supabase
             .from("group_members")
             .insert(
-              selectedGroupIds.map((groupId) => ({
+              toAdd.map((groupId) => ({
                 group_id: groupId,
                 member_id: memberId,
               }))
@@ -190,6 +212,7 @@ export default function MembersPage() {
         "success"
       );
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not save member. Please try again.", "error");
     } finally {
@@ -211,6 +234,7 @@ export default function MembersPage() {
       setDeleteTarget(null);
       showToast("Member removed.", "info");
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not delete member.", "error");
     } finally {

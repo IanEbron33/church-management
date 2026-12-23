@@ -7,12 +7,14 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Save,
   ShieldCheck,
   Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { revalidatePublicHomepage } from "@/app/actions/revalidate";
 import type { Group, Member } from "@/types/database";
 import { Modal } from "@/components/shared/modal";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -20,6 +22,7 @@ import { CustomSelect } from "@/components/shared/custom-select";
 import {
   GroupHierarchy,
   type HierarchyMember,
+  type SelectedHierarchyMember,
 } from "@/components/shared/group-hierarchy";
 import {
   FormField,
@@ -35,6 +38,16 @@ interface GroupLink {
 
 interface GroupWithMembers extends Group {
   links: GroupLink[];
+}
+
+interface MemberActionTarget {
+  groupId: string;
+  memberId: string;
+  memberName: string;
+  currentParentId: string; // "" = reports to Group Leader
+  isDirect: boolean;
+  parentName: string | null;
+  subCount: number;
 }
 
 export default function GroupsPage() {
@@ -61,11 +74,17 @@ export default function GroupsPage() {
   const [addMemberId, setAddMemberId] = useState("");
   const [addParentId, setAddParentId] = useState(""); // "" = reports to Group Leader
   const [addingMember, setAddingMember] = useState(false);
-  const [movingMemberId, setMovingMemberId] = useState<string | null>(null);
+
+  // Member Actions bottom sheet (shared by Tree, Diagram, and Manage Members)
+  const [actionTarget, setActionTarget] = useState<MemberActionTarget | null>(
+    null
+  );
+  const [editParentId, setEditParentId] = useState("");
+  const [savingPlacement, setSavingPlacement] = useState(false);
 
   // Remove member confirm
   const [removeTarget, setRemoveTarget] = useState<{
-    group: GroupWithMembers;
+    groupId: string;
     memberId: string;
     memberName: string;
     subCount: number;
@@ -146,8 +165,10 @@ export default function GroupsPage() {
     return map;
   }, [members]);
 
-  const memberName = (id: string | null) =>
-    id ? memberById.get(id)?.full_name ?? "—" : "—";
+  const memberName = useCallback(
+    (id: string | null) => (id ? memberById.get(id)?.full_name ?? "—" : "—"),
+    [memberById]
+  );
 
   const rosterGroup = useMemo(
     () => groups.find((g) => g.id === rosterGroupId) ?? null,
@@ -157,6 +178,14 @@ export default function GroupsPage() {
   const diagramGroup = useMemo(
     () => groups.find((g) => g.id === diagramGroupId) ?? null,
     [groups, diagramGroupId]
+  );
+
+  const actionGroup = useMemo(
+    () =>
+      actionTarget
+        ? groups.find((g) => g.id === actionTarget.groupId) ?? null
+        : null,
+    [groups, actionTarget]
   );
 
   const buildHierarchyMembers = (group: GroupWithMembers): HierarchyMember[] =>
@@ -171,6 +200,38 @@ export default function GroupsPage() {
       }
       return acc;
     }, []);
+
+  const openMemberAction = (
+    group: GroupWithMembers,
+    info: {
+      memberId: string;
+      memberName: string;
+      currentParentId: string;
+      isDirect: boolean;
+      parentName: string | null;
+      subCount: number;
+    }
+  ) => {
+    setActionTarget({
+      groupId: group.id,
+      ...info,
+    });
+    setEditParentId(info.currentParentId);
+  };
+
+  const handleSelectFromHierarchy = (
+    group: GroupWithMembers,
+    info: SelectedHierarchyMember
+  ) => {
+    openMemberAction(group, {
+      memberId: info.member.id,
+      memberName: info.member.fullName,
+      currentParentId: info.member.parentMemberId ?? "",
+      isDirect: info.isDirect,
+      parentName: info.parentName,
+      subCount: info.subCount,
+    });
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -232,6 +293,7 @@ export default function GroupsPage() {
       setModalOpen(false);
       showToast(editing ? "Group updated." : "Group created.", "success");
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not save group. Name may already exist.", "error");
     } finally {
@@ -239,10 +301,10 @@ export default function GroupsPage() {
     }
   };
 
-  const openRoster = (group: GroupWithMembers) => {
+  const openRoster = (group: GroupWithMembers, presetParentId = "") => {
     setRosterGroupId(group.id);
     setAddMemberId("");
-    setAddParentId("");
+    setAddParentId(presetParentId);
   };
 
   const handleAddMemberToGroup = async () => {
@@ -293,6 +355,7 @@ export default function GroupsPage() {
       setAddMemberId("");
       setAddParentId("");
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not assign member.", "error");
     } finally {
@@ -300,11 +363,8 @@ export default function GroupsPage() {
     }
   };
 
-  const handleMoveMember = async (
-    group: GroupWithMembers,
-    memberId: string,
-    newParentId: string
-  ) => {
+  const handleSavePlacement = async () => {
+    if (!actionTarget) return;
     if (!hierarchyReady) {
       showToast(
         "Run supabase/add-group-hierarchy.sql in Supabase SQL Editor first.",
@@ -312,37 +372,56 @@ export default function GroupsPage() {
       );
       return;
     }
-    if (newParentId === memberId) return;
+    if (editParentId === actionTarget.currentParentId) {
+      setActionTarget(null);
+      return;
+    }
+    if (editParentId === actionTarget.memberId) return;
 
-    setMovingMemberId(memberId);
+    setSavingPlacement(true);
     try {
       const supabase = createClient();
 
       // Enforce 2-level depth: if moving a direct member under someone else,
       // promote their existing sub-members up to the Group Leader first.
-      if (newParentId) {
+      if (editParentId && actionTarget.subCount > 0) {
         await supabase
           .from("group_members")
           .update({ parent_member_id: null })
-          .eq("group_id", group.id)
-          .eq("parent_member_id", memberId);
+          .eq("group_id", actionTarget.groupId)
+          .eq("parent_member_id", actionTarget.memberId);
       }
 
       const { error } = await supabase
         .from("group_members")
-        .update({ parent_member_id: newParentId || null })
-        .eq("group_id", group.id)
-        .eq("member_id", memberId);
+        .update({ parent_member_id: editParentId || null })
+        .eq("group_id", actionTarget.groupId)
+        .eq("member_id", actionTarget.memberId);
 
       if (error) throw error;
 
-      showToast("Placement updated.", "success");
+      setActionTarget(null);
+      showToast(
+        editParentId && actionTarget.subCount > 0
+          ? "Moved! Their sub-members were placed under the Group Leader."
+          : "Member placement updated!",
+        "success"
+      );
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
-      showToast("Could not move member.", "error");
+      showToast("Could not update placement.", "error");
     } finally {
-      setMovingMemberId(null);
+      setSavingPlacement(false);
     }
+  };
+
+  const handleAddSubShortcut = () => {
+    if (!actionTarget || !actionGroup) return;
+    const parentMemberId = actionTarget.memberId;
+    setActionTarget(null);
+    setDiagramGroupId(null);
+    openRoster(actionGroup, parentMemberId);
   };
 
   const handleConfirmRemoveMember = async () => {
@@ -356,14 +435,14 @@ export default function GroupsPage() {
         await supabase
           .from("group_members")
           .update({ parent_member_id: null })
-          .eq("group_id", removeTarget.group.id)
+          .eq("group_id", removeTarget.groupId)
           .eq("parent_member_id", removeTarget.memberId);
       }
 
       const { error } = await supabase
         .from("group_members")
         .delete()
-        .eq("group_id", removeTarget.group.id)
+        .eq("group_id", removeTarget.groupId)
         .eq("member_id", removeTarget.memberId);
 
       if (error) throw error;
@@ -376,6 +455,7 @@ export default function GroupsPage() {
         "info"
       );
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not remove member.", "error");
     } finally {
@@ -397,6 +477,7 @@ export default function GroupsPage() {
       setDeleteTarget(null);
       showToast("Group deleted.", "info");
       await loadData();
+      void revalidatePublicHomepage();
     } catch {
       showToast("Could not delete group.", "error");
     } finally {
@@ -450,7 +531,37 @@ export default function GroupsPage() {
     );
 
     return { unassignedMembers, directMembers, subsByParent };
-  }, [rosterGroup, members, memberById]);
+  }, [rosterGroup, members, memberName]);
+
+  // Options for the Member Actions "Reports Under" selector (1-step move!)
+  const parentOptions = useMemo(() => {
+    if (!actionGroup || !actionTarget) return [];
+    const assignedSet = new Set(actionGroup.links.map((l) => l.member_id));
+    const directs = actionGroup.links
+      .filter(
+        (l) =>
+          l.member_id !== actionTarget.memberId &&
+          (!l.parent_member_id || !assignedSet.has(l.parent_member_id))
+      )
+      .sort((a, b) =>
+        memberName(a.member_id).localeCompare(memberName(b.member_id))
+      );
+
+    return [
+      {
+        value: "",
+        label: "Group Leader (Direct Member)",
+        sublabel: actionGroup.leader_id
+          ? `Leader: ${memberName(actionGroup.leader_id)}`
+          : "Top level under group",
+      },
+      ...directs.map((d) => ({
+        value: d.member_id,
+        label: memberName(d.member_id),
+        sublabel: "Move as sub-member",
+      })),
+    ];
+  }, [actionGroup, actionTarget, memberName]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -660,12 +771,12 @@ export default function GroupsPage() {
         </form>
       </Modal>
 
-      {/* Group Hierarchy Diagram Modal */}
+      {/* Group Hierarchy Diagram Modal (Interactive — tap any member/sub-member to edit!) */}
       <Modal
         open={Boolean(diagramGroup)}
         onClose={() => setDiagramGroupId(null)}
         title={`${diagramGroup?.name ?? ""} — Structure`}
-        description="Switch between Tree View (mobile-friendly) and Diagram View."
+        description="Switch between Tree View and Diagram View."
         size="lg"
       >
         {diagramGroup && (
@@ -677,6 +788,9 @@ export default function GroupsPage() {
                 : null
             }
             members={buildHierarchyMembers(diagramGroup)}
+            onSelectMember={(info) =>
+              handleSelectFromHierarchy(diagramGroup, info)
+            }
           />
         )}
       </Modal>
@@ -796,17 +910,17 @@ export default function GroupsPage() {
                   {rosterDetails.directMembers.map((direct) => {
                     const subs =
                       rosterDetails.subsByParent.get(direct.member_id) ?? [];
-                    const isMoving = movingMemberId === direct.member_id;
+                    const directName = memberName(direct.member_id);
 
                     return (
                       <div
                         key={direct.member_id}
                         className="rounded-xl border border-slate-200 bg-white p-3"
                       >
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-church-navy">
-                              {memberName(direct.member_id)}
+                              {directName}
                             </p>
                             <p className="text-[11px] text-slate-500">
                               Direct member
@@ -818,104 +932,68 @@ export default function GroupsPage() {
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            {rosterDetails.directMembers.length > 1 && (
-                              <div className="w-44">
-                                <CustomSelect
-                                  value=""
-                                  onChange={(val) => {
-                                    if (val) {
-                                      void handleMoveMember(
-                                        rosterGroup,
-                                        direct.member_id,
-                                        val
-                                      );
-                                    }
-                                  }}
-                                  placeholder={
-                                    isMoving ? "Moving..." : "Move under..."
-                                  }
-                                  options={rosterDetails.directMembers
-                                    .filter(
-                                      (d) => d.member_id !== direct.member_id
-                                    )
-                                    .map((d) => ({
-                                      value: d.member_id,
-                                      label: memberName(d.member_id),
-                                    }))}
-                                />
-                              </div>
-                            )}
+                          <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() =>
-                                setRemoveTarget({
-                                  group: rosterGroup,
+                                openMemberAction(rosterGroup, {
                                   memberId: direct.member_id,
-                                  memberName: memberName(direct.member_id),
+                                  memberName: directName,
+                                  currentParentId: "",
+                                  isDirect: true,
+                                  parentName: null,
                                   subCount: subs.length,
                                 })
                               }
-                              aria-label={`Remove ${memberName(direct.member_id)}`}
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              aria-label={`Edit ${directName}`}
+                              className="inline-flex h-8 items-center gap-1 rounded-full border border-church-ice-border bg-church-ice px-3 text-xs font-semibold text-church-navy hover:bg-church-ice-border/70"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Pencil className="h-3 w-3" />
+                              <span>Edit</span>
                             </button>
                           </div>
                         </div>
 
                         {/* Sub-members */}
                         {subs.length > 0 && (
-                          <ul className="mt-2.5 ml-3 flex flex-col gap-1.5 border-l-2 border-church-sky/30 pl-3">
-                            {subs.map((sub) => (
-                              <li
-                                key={sub.member_id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2"
-                              >
-                                <div className="min-w-0">
-                                  <p className="truncate text-xs font-semibold text-church-navy">
-                                    {memberName(sub.member_id)}
-                                  </p>
-                                  <p className="text-[10px] text-slate-400">
-                                    Sub-member
-                                  </p>
-                                </div>
+                          <ul className="ml-3 mt-2.5 flex flex-col gap-1.5 border-l-2 border-church-sky/30 pl-3">
+                            {subs.map((sub) => {
+                              const subName = memberName(sub.member_id);
+                              return (
+                                <li
+                                  key={sub.member_id}
+                                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-semibold text-church-navy">
+                                      {subName}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400">
+                                      Sub-member
+                                    </p>
+                                  </div>
 
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      movingMemberId === sub.member_id
-                                    }
-                                    onClick={() =>
-                                      void handleMoveMember(
-                                        rosterGroup,
-                                        sub.member_id,
-                                        ""
-                                      )
-                                    }
-                                    className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-church-navy hover:bg-church-ice disabled:opacity-50"
-                                  >
-                                    Move to Leader
-                                  </button>
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setRemoveTarget({
-                                        group: rosterGroup,
+                                      openMemberAction(rosterGroup, {
                                         memberId: sub.member_id,
-                                        memberName: memberName(sub.member_id),
+                                        memberName: subName,
+                                        currentParentId: direct.member_id,
+                                        isDirect: false,
+                                        parentName: directName,
                                         subCount: 0,
                                       })
                                     }
-                                    aria-label={`Remove ${memberName(sub.member_id)}`}
-                                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                    aria-label={`Edit ${subName}`}
+                                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-church-ice-border bg-white px-2.5 text-[11px] font-semibold text-church-navy hover:bg-church-ice"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Pencil className="h-3 w-3 text-church-sky" />
+                                    <span>Edit</span>
                                   </button>
-                                </div>
-                              </li>
-                            ))}
+                                </li>
+                              );
+                            })}
                           </ul>
                         )}
                       </div>
@@ -924,6 +1002,91 @@ export default function GroupsPage() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Member Actions Bottom Sheet (shared by Tree, Diagram, & Manage Members) */}
+      <Modal
+        open={Boolean(actionTarget)}
+        onClose={() => setActionTarget(null)}
+        title={actionTarget?.memberName ?? "Member Actions"}
+        description={
+          actionTarget
+            ? actionTarget.isDirect
+              ? `Direct Member${
+                  actionTarget.subCount > 0
+                    ? ` · ${actionTarget.subCount} sub-member(s)`
+                    : ""
+                }`
+              : `Sub-member under ${actionTarget.parentName ?? "member"}`
+            : undefined
+        }
+        size="sm"
+      >
+        {actionTarget && actionGroup && (
+          <div className="flex flex-col gap-4">
+            <FormField
+              label="Reports Under"
+              htmlFor="action-parent-select"
+              hint={
+                actionTarget.isDirect && actionTarget.subCount > 0
+                  ? "Moving this member under someone else will place their sub-members under the Group Leader."
+                  : "Move directly in one step between the Leader or any direct member."
+              }
+            >
+              <CustomSelect
+                id="action-parent-select"
+                value={editParentId}
+                onChange={setEditParentId}
+                searchable={parentOptions.length > 5}
+                searchPlaceholder="Search member..."
+                options={parentOptions}
+              />
+            </FormField>
+
+            <button
+              type="button"
+              onClick={handleSavePlacement}
+              disabled={savingPlacement}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-church-navy px-5 text-sm font-semibold text-white hover:bg-church-navy-dark disabled:opacity-60"
+            >
+              {savingPlacement ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4 text-church-sky" />
+              )}
+              <span>Save Placement</span>
+            </button>
+
+            {actionTarget.isDirect && (
+              <button
+                type="button"
+                onClick={handleAddSubShortcut}
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-church-sky px-5 text-sm font-semibold text-white hover:bg-church-sky-dark"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Add Sub-member under {actionTarget.memberName}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionTarget;
+                setActionTarget(null);
+                setRemoveTarget({
+                  groupId: target.groupId,
+                  memberId: target.memberId,
+                  memberName: target.memberName,
+                  subCount: target.subCount,
+                });
+              }}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-red-200 bg-red-50 px-5 text-sm font-semibold text-red-600 hover:bg-red-100"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Remove from Group</span>
+            </button>
           </div>
         )}
       </Modal>

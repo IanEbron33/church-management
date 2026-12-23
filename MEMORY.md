@@ -64,7 +64,7 @@ Last updated: 2026-12-22
 - `date-picker.tsx` — Portal-based (`z-[120]`) custom calendar picker with month/year selectors (`yearMode="birthday"` covers 1920–present) and smart upward flipping.
 - `custom-select.tsx` — Portal-based (`z-[120]`) custom dropdown with optional search, sublabels, and smart upward flipping.
 - `accordion.tsx` — Smooth CSS `grid-rows` expandable category card.
-- `group-hierarchy.tsx` — Reusable 2-level group visualizer (`Group → Leader → Member → Sub-member`) with **Tree View** (mobile-first) and **Diagram View** (scrollable org-chart with CSS connectors). Used in both Admin Groups and Public Homepage.
+- `group-hierarchy.tsx` — Reusable 2-level group visualizer (`Group → Leader → Member → Sub-member`) with **Tree View** (mobile-first) and **Diagram View** (scrollable org-chart with CSS connectors). Used in both Admin Groups (interactive via optional `onSelectMember` prop) and Public Homepage (read-only).
 
 ### Important CSS Gotchas Solved
 - `animate-fade-up` and other animations in `globals.css` use `animation-fill-mode: backwards` (NOT `both`) so `<main>` does not keep a `transform` stacking context that traps modals/dropdowns behind the bottom nav.
@@ -83,7 +83,7 @@ Last updated: 2026-12-22
   2. Address & Status (`Address`, `Status`: Active / Visitor / Inactive)
   3. Group Assignment (optional — can assign later)
   4. Review & Save
-- **Groups (`/admin/groups`):** Create/edit/delete ministries, optional leader (`CustomSelect` with search), **2-level hierarchy roster** (`Leader → Direct Member → Sub-member`, unlimited count — no hard cap), move members between leader & direct members, remove member with `ConfirmDialog` (auto-promotes sub-members up to Leader), and **Diagram** modal using `GroupHierarchy`. Attendance stays a flat A–Z list.
+- **Groups (`/admin/groups`):** Create/edit/delete ministries, optional leader (`CustomSelect` with search; leader excluded from Add Member dropdown), **2-level hierarchy roster** (`Leader → Direct Member → Sub-member`, unlimited count), shared **Member Actions** bottom sheet (1-step move between Leader/any Direct Member, **+ Add Sub-member** shortcut for Direct Members, remove with `ConfirmDialog` auto-promoting sub-members), and interactive **Diagram** modal using `GroupHierarchy`. All mutations call `revalidatePublicHomepage()` (`src/app/actions/revalidate.ts`) so `/` syncs immediately. Attendance stays a flat A–Z list.
 - **Attendance (`/admin/attendance`):**
   - Alphabetical member list (no initials avatars — user noted duplicates could be confusing).
   - Service selector shows `Title — Date` + delete session button with `ConfirmDialog`.
